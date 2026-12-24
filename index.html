@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROVINCE DEMO — диск</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f8fafd;color:#1f1f1f;font:14px Roboto,Arial,sans-serif}
+input,button{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #0b57d0;outline-offset:2px}
+header,.side{padding:14px 18px}
+header{display:flex;gap:16px;align-items:center}
+.logo{font-size:21px;color:#444746;white-space:nowrap}.logo b{color:#0b57d0}
+#search{flex:1;max-width:640px;min-width:0;border:0;border-radius:24px;background:#e9eef6;padding:13px 22px}
+#drive{display:grid;grid-template-columns:240px 1fr;min-height:100vh;grid-template-rows:auto 1fr}
+#drive>header{grid-column:1/-1}
+.side{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.new{background:#fff;box-shadow:0 1px 4px #0004;border-radius:16px;padding:16px 22px;font-weight:500}
+.nav{width:100%;text-align:left;padding:8px 18px;border-radius:20px}.nav:hover{background:#e9eef6}
+.on{background:#c2e7ff!important}
+.content{background:#fff;border-radius:16px;margin:0 16px 16px 0;padding:20px;min-width:0}
+h2{font-weight:400;font-size:22px;margin:0 0 16px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.item{background:#f0f4f9;border-radius:12px;padding:10px;overflow-wrap:anywhere}
+.item:hover{background:#e1e7ef}
+.item img,.item video{width:100%;height:140px;object-fit:cover;border-radius:8px;background:#fff;cursor:pointer;margin-bottom:8px}
+.item button{color:#0b57d0;padding:6px 10px 2px 0}
+.avatar{margin-left:auto;width:36px;height:36px;border-radius:50%;background:#0b57d0;color:#fff;display:grid;place-items:center;flex:none}
+#auth{max-width:420px;margin:9vh auto;background:#fff;border:1px solid #dadce0;border-radius:24px;padding:36px;display:grid;gap:14px;text-align:center}
+#auth h1{font-weight:400;margin:0}
+#auth input{padding:15px;border:1px solid #747775;border-radius:6px;width:100%}
+.main{background:#0b57d0;color:#fff;border-radius:22px;padding:11px}.link{color:#0b57d0;padding:8px}
+#msg{position:fixed;bottom:16px;left:16px;right:16px;margin:auto;width:fit-content;max-width:90%;background:#303030;color:#fff;border-radius:6px;padding:12px 18px;overflow-wrap:anywhere;z-index:2}
+#msg:empty{display:none}code{overflow-wrap:anywhere}details{font-size:13px;padding:8px 18px;max-width:100%}
+@media(max-width:700px){#drive{display:block}.content{margin:0 8px 8px}.logo span{display:none}#auth{margin:16px;padding:24px}}
+</style></head><body><div id="msg" role="status"></div>
+<form id="auth" hidden>
+  <div class="logo"><b>PROVINCE</b> Диск</div><h1>Вход</h1>
+  <input name="login" type="email" placeholder="Электронная почта" aria-label="Электронная почта" required autocomplete="email">
+  <input name="password" type="password" placeholder="Пароль (от 8 символов)" aria-label="Пароль" required minlength="8" autocomplete="current-password">
+  <input name="invite" placeholder="Код приглашения (если есть)" aria-label="Код приглашения">
+  <button class="main" value="login">Войти</button>
+  <button class="link" value="register">Создать аккаунт</button>
+</form>
+<section id="drive" hidden>
+  <header><div class="logo"><b>PROVINCE</b> <span>Диск</span></div>
+    <input id="search" type="search" placeholder="Поиск в этой папке" aria-label="Поиск">
+    <div class="avatar" id="avatar"></div></header>
+  <nav class="side">
+    <button class="new" id="pick">+ Загрузить</button>
+    <button class="nav" id="mk">Создать папку</button>
+    <button class="nav on" id="home">Мой диск</button>
+    <button class="nav" id="up">← Назад</button>
+    <button class="nav" id="out">Выйти</button>
+    <small id="info"></small>
+    <details><summary>Подключить хелпер</summary><p>Токен (никому не показывайте):</p><code id="token"></code></details>
+    <input id="file" type="file" multiple accept="image/*,video/*" hidden>
+  </nav>
+  <div class="content"><h2 id="title">Мой диск</h2><div id="grid"></div></div>
+</section>
+<script>
+const $ = s => document.querySelector(s);
+let folder = 0, parent = 0;
+const say = t => $('#msg').textContent = t;
+async function api(url, opt = {}) {
+  if (opt.json) Object.assign(opt, { body: JSON.stringify(opt.json), headers: {'Content-Type':'application/json'} });
+  let r, d;
+  try { r = await fetch('/api/' + url, opt); d = await r.json(); }
+  catch (e) { say('Сервер не отвечает или вернул ошибку' + (r ? ' ' + r.status : '')); throw e; }
+  if (!r.ok) { say(d.error); throw d; }
+  return d;
+}
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e;
+}
+const btn = (text, onclick) => el('button', { textContent: text, onclick });
+async function copy(id) {
+  const link = `${location.origin}/v/${id}`;
+  try { await navigator.clipboard.writeText(link); say('Ссылка скопирована: ' + link); }
+  catch { say(link); }
+}
+async function del(url, name) {
+  if (!confirm(`Удалить «${name}»?`)) return;
+  await api(url, { method: 'DELETE' }); load();
+}
+async function load() {
+  let d;
+  try { d = await api('list?folder=' + folder); }
+  catch { $('#auth').hidden = false; $('#drive').hidden = true; say(''); return false; }
+  $('#auth').hidden = true; $('#drive').hidden = false; $('#up').hidden = !folder;
+  parent = d.parent; $('#token').textContent = d.token;
+  $('#avatar').textContent = d.login[0].toUpperCase(); $('#avatar').title = d.login; $('#search').value = '';
+  if (!folder) $('#title').textContent = 'Мой диск';
+  $('#info').textContent = `Занято ${(d.used/1048576).toFixed(1)} из ${d.quota/1048576} МБ`;
+  const items = [
+    ...d.folders.map(f => el('div', { className: 'item' }, el('b', { textContent: '📁 ' + f.name }), el('br', {}),
+      btn('Открыть', () => { folder = f.id; $('#title').textContent = f.name; load(); }), btn('Удалить', () => del('folders/' + f.id, f.name)))),
+    ...d.files.map(f => el('div', { className: 'item' },
+      el(f.type.startsWith('video') ? 'video' : 'img', { src: '/f/' + f.id, preload: 'metadata',
+        onclick: () => open('/v/' + f.id) }),
+      el('div', { textContent: f.name }),
+      btn('Копировать ссылку', () => copy(f.id)), btn('Удалить', () => del('files/' + f.id, f.name))))
+  ];
+  $('#grid').replaceChildren(...(items.length ? items : [el('p', { textContent: 'Пусто. Загрузите видео или скриншот.' })]));
+  return true;
+}
+async function send(files) {
+  for (const file of files) {
+    const body = new FormData(); body.append('file', file);
+    say('Загружается: ' + file.name);
+    await api('upload?folder=' + folder, { method: 'POST', body });
+  }
+  say('Загружено'); load();
+}
+$('#auth').onsubmit = async e => {
+  e.preventDefault();
+  await api(e.submitter.value, { method: 'POST', json: Object.fromEntries(new FormData(e.target)) });
+  say('');
+  if (!await load()) say('Вход не сохранился. Разрешите cookie для этого сайта');
+};
+$('#up').onclick = () => { folder = parent; $('#title').textContent = 'Папка'; load(); };
+$('#home').onclick = () => { folder = 0; load(); };
+$('#out').onclick = async () => { await api('logout', { method: 'POST' }); location.reload(); };
+$('#search').oninput = e => { const q = e.target.value.toLowerCase();
+  for (const i of $('#grid').children) i.hidden = !i.textContent.toLowerCase().includes(q); };
+$('#mk').onclick = async () => {
+  const name = prompt('Название папки');
+  if (name) { await api('folders', { method: 'POST', json: { name, parent: folder } }); load(); }
+};
+$('#pick').onclick = () => $('#file').click();
+$('#file').onchange = async e => { await send(e.target.files); e.target.value = ''; };
+ondragover = e => e.preventDefault();
+ondrop = e => { e.preventDefault(); if (!$('#drive').hidden) send(e.dataTransfer.files); };
+onpaste = e => { if (!$('#drive').hidden && e.clipboardData.files.length) send(e.clipboardData.files); };
+load();
+</script></body></html>
